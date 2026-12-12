@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Slanje troškova</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--bg2:light-dark(#f2f3f7,#161829);--ink:light-dark(#151726,#eceefa);--mut:light-dark(#5b5f75,#a5a9c4);--line:light-dark(#d9dce6,#2c3050);--acc:light-dark(#1d2bd8,#8a93ff);--acc2:light-dark(#e8eaff,#1d2350);--accbg:light-dark(#1d2bd8,#1a2286);--bad:light-dark(#b3261e,#ff8a80);--vb:#7360f2}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:min(560px,100%);margin:0 auto;padding:16px 14px calc(24px + env(safe-area-inset-bottom));display:grid;gap:12px}
+h1{text-align:center;font-size:22px;margin:4px 0}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px}
+.small{font-size:14px;color:var(--mut);margin:0}.row{display:flex;gap:8px;align-items:center}
+input,textarea{font:inherit;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line);width:100%;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical}.amt{font-size:24px;flex:1;min-width:0}
+.btn{font:inherit;font-weight:600;border:0;border-radius:12px;padding:13px 16px;background:var(--accbg);color:#fff;cursor:pointer;width:100%;min-height:48px}
+.btn.sec{background:transparent;color:var(--acc);border:1px solid var(--line)}.btn.vb{background:var(--vb)}
+.link{font:inherit;font-size:14px;background:none;border:0;color:var(--acc);padding:8px 4px;cursor:pointer;text-decoration:underline}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{font:inherit;font-size:15px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 12px;cursor:pointer;min-height:38px}
+.chip.on{border-color:var(--acc);background:var(--acc2);color:var(--acc);font-weight:600}
+.cats{max-height:40vh;overflow-y:auto;display:grid;gap:6px}.cats .small{margin-top:4px}
+.it{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:8px}.it span{flex:1;min-width:0;overflow-wrap:anywhere}
+.msg{min-height:1.2em;color:var(--bad)}.ok{color:var(--acc)}.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app"><h1>💸 Slanje troškova</h1><p class="small" style="text-align:center">Učitavam…</p></main>
+<noscript><p style="padding:16px">Za ovu stranicu treba uključiti JavaScript.</p></noscript>
+<script>
+/* Obrazac za slanje troškova u aplikaciju „Moje finansije“ preko Vibera.
+   Na stranici nema ničijih podataka. Kategorije i ključ za potpis stižu u kodu za uparivanje (MFP1...),
+   u dijelu linka iza znaka # koji preglednik ne šalje serveru, i čuvaju se samo u ovom pregledniku.
+   Poruka ima čitljiv spisak i potpisan dio (MF1...), isti kao u aplikaciji, pa je aplikacija prima bez izmjena. */
+'use strict';
+const $=s=>document.querySelector(s),TE=new TextEncoder(),TD=new TextDecoder();
+const LS={get(k,d){try{const v=localStorage.getItem('mf-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('mf-'+k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem('mf-'+k)}catch(e){}}};
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fold=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'dj');
+const pad=n=>String(n).padStart(2,'0');const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const dm=s=>(+s.slice(8,10))+'.'+(+s.slice(5,7))+'.';
+const fmt=v=>{const r=Math.round(v*100)/100;return(Number.isInteger(r)?String(r):r.toFixed(2)).replace('.',',')};
+const b64u=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const b64ud=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');const b=atob(s+'==='.slice((s.length+3)%4));const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+async function unzip(u){const st=new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(st).text()}
+async function sig(k,txt){const key=await crypto.subtle.importKey('raw',b64ud(k),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64u(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode(txt)))).slice(0,22)}
+const rid=()=>b64u(crypto.getRandomValues(new Uint8Array(9)));
+async function readPair(txt){const m=/MFP1\.([zj])\.([A-Za-z0-9_-]+)/.exec(txt||'');if(!m)return null;
+ try{const u=b64ud(m[2]);const o=JSON.parse(m[1]==='z'?await unzip(u):TD.decode(u));if(!o||o.v!==1||typeof o.k!=='string'||!/^[A-Za-z0-9_-]{16,64}$/.test(o.k)||!Array.isArray(o.c))return null;
+  const c=o.c.filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&typeof x[2]==='string').slice(0,400).map(x=>[x[0].slice(0,40),String(x[1]||'').slice(0,8),x[2].slice(0,60),String(x[3]||'ostalo').slice(0,20)]);
+  const g=(Array.isArray(o.g)?o.g:[]).filter(x=>Array.isArray(x)).slice(0,20).map(x=>[String(x[0]).slice(0,20),String(x[1]).slice(0,40)]);
+  if(!c.length)return null;return{k:o.k,c,g,cur:['KM','EUR','USD'].includes(o.cur)?o.cur:'KM',code:m[0]}}catch(e){return null}}
+const S={amt:'',cur:'',cat:'',note:'',date:'',q:'',view:'',link:'',sent:false};
+const CN=(p,id)=>{const c=p.c.find(x=>x[0]===id);return c?(c[1]?c[1]+' ':'')+c[2]:'?'};
+const pageUrl=()=>location.href.split('#')[0];
+function read(){const g=id=>{const x=$(id);return x?x.value:null};const a=g('#a'),n=g('#n'),d=g('#d'),q=g('#q');if(a!=null)S.amt=a;if(n!=null)S.note=n;if(d!=null)S.date=d;if(q!=null)S.q=q}
+function catsHTML(p){const q=fold(S.q);const b=c=>`<button type="button" class="chip${c[0]===S.cat?' on':''}" data-cat="${esc(c[0])}">${esc((c[1]?c[1]+' ':'')+c[2])}</button>`;
+ if(q){const cs=p.c.filter(c=>fold(c[2]).includes(q));return cs.length?`<div class="chips">${cs.map(b).join('')}</div>`:'<p class="small">Nema takve kategorije.</p>'}
+ let h='';const rec=LS.get('rec',[]).map(id=>p.c.find(c=>c[0]===id)).filter(Boolean);if(rec.length)h+=`<p class="small">Nedavno</p><div class="chips">${rec.map(b).join('')}</div>`;
+ const gs=p.g.length?p.g:[['ostalo','Kategorije']];for(const[gid,gn]of gs){const l=p.c.filter(c=>c[3]===gid);if(l.length)h+=`<p class="small">${esc(gn)}</p><div class="chips">${l.map(b).join('')}</div>`}
+ const rest=p.c.filter(c=>!gs.some(g=>g[0]===c[3]));if(rest.length)h+=`<p class="small">Ostalo</p><div class="chips">${rest.map(b).join('')}</div>`;return h}
+function setupHTML(){return`<h1>💸 Slanje troškova</h1>
+ <div class="card"><p style="margin:0">Ova stranica šalje troškove porukom preko Vibera u aplikaciju Moje finansije. Ne vidi ničije finansije i ništa ne šalje sama.</p>
+ <p class="small">Zalijepi cijelu poruku s kodom koju si dobio ili dobila.</p>
+ <textarea id="pt" rows="5" aria-label="Poruka s kodom" placeholder="Poruka s kodom (počinje s MFP1)"></textarea>
+ <p class="small msg" id="pm" role="alert"></p>
+ <button class="btn" id="pgo">Počni slati troškove</button>
+ <button class="btn sec" id="plink">Napravi link za drugi telefon</button>
+ ${S.link?`<div class="card" style="background:var(--bg)"><p style="margin:0"><b>Link je spreman.</b> Pošalji ga osobi koja će slati troškove. Ko ima ovaj link, može ti slati troškove, a ti ih svakako potvrđuješ u aplikaciji.</p>
+  <a class="btn vb" style="text-align:center;text-decoration:none" href="viber://forward?text=${encodeURIComponent(S.link)}">Pošalji link preko Vibera</a>
+  <button class="btn sec" id="lcopy">Kopiraj link</button></div>`:''}
+ </div>`}
+function formHTML(p){const L=LS.get('list',[]);if(!S.cur)S.cur=p.cur;if(!S.date)S.date=today();return`<h1>💸 Slanje troškova</h1>
+ <form id="f" class="card" autocomplete="off" novalidate>
+  <div class="row"><input id="a" class="amt" inputmode="decimal" placeholder="Iznos" value="${esc(S.amt)}" aria-label="Iznos"><div class="chips" role="group" aria-label="Valuta">${['KM','EUR','USD'].map(c=>`<button type="button" class="chip${c===S.cur?' on':''}" data-cur="${c}">${c}</button>`).join('')}</div></div>
+  <input id="q" type="search" placeholder="Traži kategoriju" value="${esc(S.q)}" aria-label="Traži kategoriju">
+  <div id="cats" class="cats">${catsHTML(p)}</div>
+  <div class="row"><input id="n" placeholder="Opis (nije obavezno)" value="${esc(S.note)}" aria-label="Opis" style="flex:1"><input id="d" type="date" value="${esc(S.date)}" aria-label="Datum" style="width:auto"></div>
+  <p class="small msg" id="m" role="alert"></p>
+  <button class="btn" type="submit">Dodaj na listu</button>
+ </form>
+ ${L.length?`<div class="card" id="lst"><p style="margin:0"><b>Za slanje: ${L.length}</b></p>${L.map((e,i)=>`<div class="it"><span>${esc(dm(e[0]))} · ${esc(CN(p,e[3]))}${e[4]?' · '+esc(e[4]):''}</span><b>${esc(fmt(e[1])+' '+e[2])}</b><button type="button" class="link" data-del="${i}" aria-label="Ukloni">✕</button></div>`).join('')}
+  ${S.sent?`<p style="margin:0"><b>Je li poruka poslana?</b> Ako jeste, brišem ove troškove s liste.</p><div class="row"><button type="button" class="btn" id="sy">Da, poslana</button><button type="button" class="btn sec" id="sn">Nije</button></div>`
+  :`<a class="btn vb" id="send" style="text-align:center;text-decoration:none" href="#">Pošalji preko Vibera</a>${navigator.share?'<button type="button" class="btn sec" id="share">Pošalji na drugi način</button>':'<button type="button" class="btn sec" id="copy">Kopiraj poruku</button>'}<p class="small">Viber se otvori s gotovom porukom. Izaberi osobu kojoj šalješ i pošalji.</p>`}</div>`:''}
+ <p class="small">Troškovi stoje samo u ovom pregledniku dok ih ne pošalješ.</p>
+ <div class="acts"><button type="button" class="link" id="re">Zalijepi novi kod</button><button type="button" class="link" id="off">Prekini slanje</button></div>`}
+function draw(){const p=LS.get('pair',null);$('#app').innerHTML=(p&&S.view!=='setup')?formHTML(p):setupHTML()}
+async function message(){const p=LS.get('pair',null),L=LS.get('list',[]);if(!p||!L.length)return'';
+ const head='MF1.'+b64u(TE.encode(JSON.stringify({v:1,id:rid(),d:L}))),s=await sig(p.k,head);
+ return`Troškovi za Moje finansije (${L.length}):\n${L.map(e=>`• ${dm(e[0])}, ${CN(p,e[3])}: ${fmt(e[1])} ${e[2]}${e[4]?' ('+e[4]+')':''}`).join('\n')}\n\nOvu poruku podijeli u aplikaciju Moje finansije ili je tamo zalijepi.\n${head}.${s}`}
+let MSG='';window.go=u=>{location.href=u};
+async function copy(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}x.remove();return ok}}
+function note(t,ok){const m=$('#m')||$('#pm');if(m){m.textContent=t;m.classList.toggle('ok',!!ok)}}
+document.addEventListener('click',async e=>{const b=e.target.closest('button,a');if(!b||!$('#app').contains(b))return;read();
+ if(b.dataset.cat!=null){S.cat=S.cat===b.dataset.cat?'':b.dataset.cat;document.querySelectorAll('[data-cat]').forEach(x=>x.classList.toggle('on',x.dataset.cat===S.cat));return}
+ if(b.dataset.cur){S.cur=b.dataset.cur;document.querySelectorAll('[data-cur]').forEach(x=>x.classList.toggle('on',x.dataset.cur===S.cur));return}
+ if(b.dataset.del!=null){const L=LS.get('list',[]);L.splice(+b.dataset.del,1);LS.set('list',L);S.sent=false;draw();return}
+ if(b.id==='send'){e.preventDefault();const t=await message();if(!t)return;MSG=t;S.sent=true;draw();window.go('viber://forward?text='+encodeURIComponent(t));return}
+ if(b.id==='share'){const t=await message();if(!t)return;try{await navigator.share({text:t});S.sent=true;draw()}catch(err){if(err&&err.name!=='AbortError'){if(await copy(t)){S.sent=true;draw();note('Poruka je kopirana. Zalijepi je u Viber.',1)}}}return}
+ if(b.id==='copy'){const t=await message();if(t&&await copy(t)){S.sent=true;draw();note('Poruka je kopirana. Zalijepi je u Viber.',1)}else note('Kopiranje nije uspjelo.');return}
+ if(b.id==='sy'){LS.set('list',[]);S.sent=false;draw();note('Lista je prazna.',1);return}
+ if(b.id==='sn'){S.sent=false;draw();return}
+ if(b.id==='re'){S.view='setup';S.link='';draw();return}
+ if(b.id==='off'){if(LS.get('list',[]).length&&!confirm('Na listi ima neposlanih troškova. Svejedno prekinuti i obrisati ih?'))return;['pair','list','rec'].forEach(LS.del);S.view='';S.link='';draw();return}
+ if(b.id==='pgo'||b.id==='plink'){const p=await readPair(($('#pt')||{}).value);if(!p){note('Ne vidim kod. Zalijepi cijelu poruku.');return}
+  if(b.id==='plink'){S.link=pageUrl()+'#'+p.code;draw();return}
+  LS.set('pair',p);S.view='';S.link='';S.cur='';draw();return}
+ if(b.id==='lcopy'){note(await copy(S.link)?'Link je kopiran.':'Kopiranje nije uspjelo.',1);return}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const c=$('#cats'),p=LS.get('pair',null);if(c&&p)c.innerHTML=catsHTML(p)}});
+document.addEventListener('submit',e=>{if(e.target.id!=='f')return;e.preventDefault();read();const p=LS.get('pair',null);if(!p)return;
+ const v=+String(S.amt).replace(/\s/g,'').replace(',','.');if(!(v>0&&v<1e9)){note('Upiši iznos.');$('#a').focus();return}
+ if(!S.cat){note('Izaberi kategoriju.');return}const dt=/^\d{4}-\d{2}-\d{2}$/.test(S.date)?S.date:today();
+ const L=LS.get('list',[]);L.push([dt,Math.round(v*100)/100,S.cur||p.cur,S.cat,String(S.note||'').trim().slice(0,120)]);LS.set('list',L);
+ LS.set('rec',[S.cat,...LS.get('rec',[]).filter(x=>x!==S.cat)].slice(0,8));Object.assign(S,{amt:'',cat:'',note:'',q:'',sent:false});draw();note('Dodano na listu.',1);const a=$('#a');if(a)a.focus()});
+(async()=>{if(!window.crypto||!crypto.subtle){$('#app').innerHTML='<h1>💸 Slanje troškova</h1><p>Ovaj preglednik ne podržava stranicu. Otvori link u Chromeu ili Safariju.</p>';return}
+ const h=decodeURIComponent(location.hash||'');if(/MFP1\./.test(h)){const p=await readPair(h);if(p){LS.set('pair',p)}history.replaceState(null,'',pageUrl())}
+ draw()})();
+</script>
+</body>
+</html>
