@@ -31,8 +31,8 @@ textarea{resize:vertical}.amt{font-size:24px;flex:1;min-width:0}
 <noscript><p style="padding:16px">Za ovu stranicu treba uključiti JavaScript.</p></noscript>
 <script>
 /* Obrazac za slanje troškova u aplikaciju „Moje finansije“ preko Vibera.
-   Na stranici nema ničijih podataka. Kategorije i ključ za potpis stižu u kodu za uparivanje (MFP1...),
-   u dijelu linka iza znaka # koji preglednik ne šalje serveru, i čuvaju se samo u ovom pregledniku.
+   Na stranici nema ničijih podataka. Ključ za potpis i razlike od osnovnih kategorija stižu u linku (?p=...)
+   i čuvaju se samo u ovom pregledniku. Ključ služi samo za potpis poruke koju vlasnik aplikacije svakako potvrđuje.
    Poruka ima čitljiv spisak i potpisan dio (MF1...), isti kao u aplikaciji, pa je aplikacija prima bez izmjena. */
 'use strict';
 const $=s=>document.querySelector(s),TE=new TextEncoder(),TD=new TextDecoder();
@@ -47,15 +47,30 @@ const b64ud=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');const b=atob(s+'
 async function unzip(u){const st=new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(st).text()}
 async function sig(k,txt){const key=await crypto.subtle.importKey('raw',b64ud(k),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64u(new Uint8Array(await crypto.subtle.sign('HMAC',key,TE.encode(txt)))).slice(0,22)}
 const rid=()=>b64u(crypto.getRandomValues(new Uint8Array(9)));
+const DEFC=[["kirija","🏠","Kirija","kuca"],["kredit","🏦","Stambeni kredit","kuca"],["struja","💡","Struja","kuca"],["voda","🚰","Voda","kuca"],["grijanje","🔥","Grijanje","kuca"],["internet","📡","Internet i TV","kuca"],["telefon","📱","Telefon","kuca"],["komunalije","🗑️","Komunalije","kuca"],["odrzavanje","🔧","Održavanje","kuca"],["namjestaj","🛋️","Namještaj i oprema","kuca"],["namirnice","🛒","Namirnice","hrana"],["pekara","🥐","Pekara","hrana"],["restorani","🍽️","Restorani","hrana"],["kafa","☕","Kafa","hrana"],["dostava","🛵","Dostava hrane","hrana"],["gorivo","⛽","Gorivo","prevoz"],["servis","🔩","Servis auta","prevoz"],["registracija","📋","Registracija","prevoz"],["parking","🅿️","Parking","prevoz"],["putarina","🛣️","Putarina","prevoz"],["javni","🚌","Javni prevoz","prevoz"],["taksi","🚕","Taksi","prevoz"],["djeca","🧸","Djeca","porodica"],["skola","🎒","Škola i vrtić","porodica"],["zdravlje","🩺","Zdravlje","porodica"],["apoteka","💊","Apoteka","porodica"],["ljubimci","🐾","Ljubimci","porodica"],["odjeca","👕","Odjeća i obuća","licno"],["njega","💇","Frizer i njega","licno"],["sport","🏋️","Sport i teretana","licno"],["hobi","🎨","Hobi","licno"],["pretplate","📺","Pretplate","licno"],["zabava","🎉","Zabava i izlasci","licno"],["knjige","📚","Knjige i učenje","licno"],["elektronika","💻","Elektronika","licno"],["pokloni","🎁","Pokloni","ostalo"],["putovanja","✈️","Putovanja","ostalo"],["osiguranje","🛡️","Osiguranje","ostalo"],["porez","🧾","Porezi i takse","ostalo"],["naknade","💳","Bankarske naknade","ostalo"],["donacije","🤝","Donacije","ostalo"],["stednja","🐷","Štednja i ulaganje","ostalo"],["ostalo","📦","Ostalo","ostalo"]],DEFG=[["kuca","Kuća"],["hrana","Hrana"],["prevoz","Prevoz"],["porodica","Porodica"],["licno","Lično"],["ostalo","Ostalo"]];
+/* Kratki link (?p=): ključ, valuta i samo razlike od osnovnih kategorija aplikacije, pa je link kratak i ide u običan dio adrese,
+   koji Viber i drugi preglednici ne odbacuju. */
+async function zip(str){if(typeof CompressionStream==='undefined')return null;try{const st=new Blob([TE.encode(str)]).stream().pipeThrough(new CompressionStream('deflate-raw'));return new Uint8Array(await new Response(st).arrayBuffer())}catch(e){return null}}
+async function shortCode(p){const same=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3];
+ const a=p.c.filter(x=>!DEFC.some(d=>same(d,x))),h=DEFC.filter(d=>!p.c.some(x=>x[0]===d[0])).map(d=>d[0]);
+ const gSame=JSON.stringify(p.g)===JSON.stringify(DEFG);let t=p.k+'.'+p.cur;
+ if(a.length||h.length||!gSame){const o={};if(a.length)o.a=a;if(h.length)o.h=h;if(!gSame)o.g=p.g;const js=JSON.stringify(o),z=await zip(js);t+='.'+(z?'z'+b64u(z):'j'+b64u(TE.encode(js)))}
+ return t}
+async function readShort(txt){const m=/(?:^|[?&#\s])p=([A-Za-z0-9_-]{22})\.(KM|EUR|USD)(?:\.([zj])([A-Za-z0-9_-]+))?/.exec(txt||'');if(!m)return null;
+ let o={};if(m[3]){try{const u=b64ud(m[4]);o=JSON.parse(m[3]==='z'?await unzip(u):TD.decode(u))||{}}catch(e){return null}}
+ const h=Array.isArray(o.h)?o.h:[];const add=(Array.isArray(o.a)?o.a:[]).filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&typeof x[2]==='string').slice(0,400).map(x=>[x[0].slice(0,40),String(x[1]||'').slice(0,8),x[2].slice(0,60),String(x[3]||'ostalo').slice(0,20)]);
+ const c=[...DEFC.filter(d=>!h.includes(d[0])&&!add.some(x=>x[0]===d[0])),...add];
+ const g=Array.isArray(o.g)?o.g.filter(x=>Array.isArray(x)).slice(0,20).map(x=>[String(x[0]).slice(0,20),String(x[1]).slice(0,40)]):DEFG;
+ if(!c.length)return null;return{k:m[1],c,g,cur:m[2],code:''}}
 async function readPair(txt){const m=/MFP1\.([zj])\.([A-Za-z0-9_-]+)/.exec(txt||'');if(!m)return null;
  try{const u=b64ud(m[2]);const o=JSON.parse(m[1]==='z'?await unzip(u):TD.decode(u));if(!o||o.v!==1||typeof o.k!=='string'||!/^[A-Za-z0-9_-]{16,64}$/.test(o.k)||!Array.isArray(o.c))return null;
   const c=o.c.filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&typeof x[2]==='string').slice(0,400).map(x=>[x[0].slice(0,40),String(x[1]||'').slice(0,8),x[2].slice(0,60),String(x[3]||'ostalo').slice(0,20)]);
   const g=(Array.isArray(o.g)?o.g:[]).filter(x=>Array.isArray(x)).slice(0,20).map(x=>[String(x[0]).slice(0,20),String(x[1]).slice(0,40)]);
   if(!c.length)return null;return{k:o.k,c,g,cur:['KM','EUR','USD'].includes(o.cur)?o.cur:'KM',code:m[0]}}catch(e){return null}}
 const S={amt:'',cur:'',cat:'',note:'',date:'',q:'',view:'',link:'',sent:false,diag:''};
-const linkMsg=()=>`Otvori ovaj link i upisuj troškove:\n${S.link}\n\nAko se otvori prazan obrazac, kopiraj cijelu ovu poruku i zalijepi je tamo.`;
+const linkMsg=()=>`Ovdje upisuješ troškove i šalješ mi ih preko Vibera:\n${S.link}`;
 const CN=(p,id)=>{const c=p.c.find(x=>x[0]===id);return c?(c[1]?c[1]+' ':'')+c[2]:'?'};
-const pageUrl=()=>location.href.split('#')[0];
+const pageUrl=()=>location.origin+location.pathname;
 function read(){const g=id=>{const x=$(id);return x?x.value:null};const a=g('#a'),n=g('#n'),d=g('#d'),q=g('#q');if(a!=null)S.amt=a;if(n!=null)S.note=n;if(d!=null)S.date=d;if(q!=null)S.q=q}
 function catsHTML(p){const q=fold(S.q);const b=c=>`<button type="button" class="chip${c[0]===S.cat?' on':''}" data-cat="${esc(c[0])}">${esc((c[1]?c[1]+' ':'')+c[2])}</button>`;
  if(q){const cs=p.c.filter(c=>fold(c[2]).includes(q));return cs.length?`<div class="chips">${cs.map(b).join('')}</div>`:'<p class="small">Nema takve kategorije.</p>'}
@@ -106,11 +121,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a')
  if(b.id==='sn'){S.sent=false;draw();return}
  if(b.id==='re'){S.view='setup';S.link='';draw();return}
  if(b.id==='off'){if(LS.get('list',[]).length&&!confirm('Na listi ima neposlanih troškova. Svejedno prekinuti i obrisati ih?'))return;['pair','list','rec'].forEach(LS.del);S.view='';S.link='';draw();return}
- if(b.id==='pgo'||b.id==='plink'){const p=await readPair(($('#pt')||{}).value);if(!p){note('Ne vidim kod. Zalijepi cijelu poruku.');return}
-  if(b.id==='plink'){S.link=pageUrl()+'#'+p.code;draw();return}
+ if(b.id==='pgo'||b.id==='plink'){const tv=($('#pt')||{}).value;const p=(b.id==='pgo'&&await readShort(tv))||await readPair(tv);if(!p){note('Ne vidim kod. Zalijepi cijelu poruku.');return}
+  if(b.id==='plink'){S.link=pageUrl()+'?p='+await shortCode(p);draw();return}
   LS.set('pair',p);Object.assign(S,{view:'',link:'',cur:'',diag:''});draw();return}
  if(b.id==='lcopy'){note(await copy(linkMsg())?'Poruka je kopirana.':'Kopiranje nije uspjelo.',1);return}
- if(b.id==='ppaste'){let t='';try{t=await navigator.clipboard.readText()}catch(err){}const pt=$('#pt');if(!t){note('Ne mogu pročitati kopirani tekst. Zalijepi ga u polje držeći prstom.');if(pt)pt.focus();return}if(pt)pt.value=t;const p=await readPair(t);if(!p){note('U kopiranom tekstu nema koda. Kopiraj cijelu poruku.');return}LS.set('pair',p);Object.assign(S,{view:'',link:'',cur:'',diag:''});draw();return}
+ if(b.id==='ppaste'){let t='';try{t=await navigator.clipboard.readText()}catch(err){}const pt=$('#pt');if(!t){note('Ne mogu pročitati kopirani tekst. Zalijepi ga u polje držeći prstom.');if(pt)pt.focus();return}if(pt)pt.value=t;const p=await readShort(t)||await readPair(t);if(!p){note('U kopiranom tekstu nema koda. Kopiraj cijelu poruku.');return}LS.set('pair',p);Object.assign(S,{view:'',link:'',cur:'',diag:''});draw();return}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const c=$('#cats'),p=LS.get('pair',null);if(c&&p)c.innerHTML=catsHTML(p)}});
 document.addEventListener('submit',e=>{if(e.target.id!=='f')return;e.preventDefault();read();const p=LS.get('pair',null);if(!p)return;
@@ -120,7 +135,8 @@ document.addEventListener('submit',e=>{if(e.target.id!=='f')return;e.preventDefa
  LS.set('rec',[S.cat,...LS.get('rec',[]).filter(x=>x!==S.cat)].slice(0,8));Object.assign(S,{amt:'',cat:'',note:'',q:'',sent:false});draw();note('Dodano na listu.',1);const a=$('#a');if(a)a.focus()});
 (async()=>{if(!window.crypto||!crypto.subtle){$('#app').innerHTML='<h1>💸 Slanje troškova</h1><p>Ovaj preglednik ne podržava stranicu. Otvori link u Chromeu ili Safariju.</p>';return}
  let h='';try{h=decodeURIComponent((location.hash||'')+' '+(location.search||''))}catch(e){h=(location.hash||'')+' '+(location.search||'')}
- if(/MFP1/.test(h)){const p=await readPair(h);if(p){LS.set('pair',p);history.replaceState(null,'',pageUrl())}else{const m=/MFP1[A-Za-z0-9._-]*/.exec(h);S.diag='Kod u linku nije stigao cijeli ('+(m?m[0].length:0)+' znakova). Kopiraj cijelu poruku s linkom i zalijepi je ovdje.'}}
+ const sp=await readShort(h);if(sp){LS.set('pair',sp)}else if(/[?&#]p=/.test(h)){S.diag='Link nije stigao cijeli. Zamoli da ti ga pošalje ponovo.'}
+ else if(/MFP1/.test(h)){const p=await readPair(h);if(p){LS.set('pair',p);history.replaceState(null,'',pageUrl())}else{const m=/MFP1[A-Za-z0-9._-]*/.exec(h);S.diag='Kod u linku nije stigao cijeli ('+(m?m[0].length:0)+' znakova). Kopiraj cijelu poruku s linkom i zalijepi je ovdje.'}}
  draw()})();
 </script>
 </body>
