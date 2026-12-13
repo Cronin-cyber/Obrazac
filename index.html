@@ -52,7 +52,8 @@ async function readPair(txt){const m=/MFP1\.([zj])\.([A-Za-z0-9_-]+)/.exec(txt||
   const c=o.c.filter(x=>Array.isArray(x)&&typeof x[0]==='string'&&typeof x[2]==='string').slice(0,400).map(x=>[x[0].slice(0,40),String(x[1]||'').slice(0,8),x[2].slice(0,60),String(x[3]||'ostalo').slice(0,20)]);
   const g=(Array.isArray(o.g)?o.g:[]).filter(x=>Array.isArray(x)).slice(0,20).map(x=>[String(x[0]).slice(0,20),String(x[1]).slice(0,40)]);
   if(!c.length)return null;return{k:o.k,c,g,cur:['KM','EUR','USD'].includes(o.cur)?o.cur:'KM',code:m[0]}}catch(e){return null}}
-const S={amt:'',cur:'',cat:'',note:'',date:'',q:'',view:'',link:'',sent:false};
+const S={amt:'',cur:'',cat:'',note:'',date:'',q:'',view:'',link:'',sent:false,diag:''};
+const linkMsg=()=>`Otvori ovaj link i upisuj troškove:\n${S.link}\n\nAko se otvori prazan obrazac, kopiraj cijelu ovu poruku i zalijepi je tamo.`;
 const CN=(p,id)=>{const c=p.c.find(x=>x[0]===id);return c?(c[1]?c[1]+' ':'')+c[2]:'?'};
 const pageUrl=()=>location.href.split('#')[0];
 function read(){const g=id=>{const x=$(id);return x?x.value:null};const a=g('#a'),n=g('#n'),d=g('#d'),q=g('#q');if(a!=null)S.amt=a;if(n!=null)S.note=n;if(d!=null)S.date=d;if(q!=null)S.q=q}
@@ -65,12 +66,13 @@ function setupHTML(){return`<h1>💸 Slanje troškova</h1>
  <div class="card"><p style="margin:0">Ova stranica šalje troškove porukom preko Vibera u aplikaciju Moje finansije. Ne vidi ničije finansije i ništa ne šalje sama.</p>
  <p class="small">Zalijepi cijelu poruku s kodom koju si dobio ili dobila.</p>
  <textarea id="pt" rows="5" aria-label="Poruka s kodom" placeholder="Poruka s kodom (počinje s MFP1)"></textarea>
- <p class="small msg" id="pm" role="alert"></p>
+ <p class="small msg" id="pm" role="alert">${esc(S.diag)}</p>
+ ${navigator.clipboard&&navigator.clipboard.readText?'<button class="btn sec" id="ppaste">Zalijepi kod iz kopirane poruke</button>':''}
  <button class="btn" id="pgo">Počni slati troškove</button>
  <button class="btn sec" id="plink">Napravi link za drugi telefon</button>
  ${S.link?`<div class="card" style="background:var(--bg)"><p style="margin:0"><b>Link je spreman.</b> Pošalji ga osobi koja će slati troškove. Ko ima ovaj link, može ti slati troškove, a ti ih svakako potvrđuješ u aplikaciji.</p>
-  <a class="btn vb" style="text-align:center;text-decoration:none" href="viber://forward?text=${encodeURIComponent(S.link)}">Pošalji link preko Vibera</a>
-  <button class="btn sec" id="lcopy">Kopiraj link</button></div>`:''}
+  <a class="btn vb" style="text-align:center;text-decoration:none" href="viber://forward?text=${encodeURIComponent(linkMsg())}">Pošalji link preko Vibera</a>
+  <button class="btn sec" id="lcopy">Kopiraj poruku s linkom</button></div>`:''}
  </div>`}
 function formHTML(p){const L=LS.get('list',[]);if(!S.cur)S.cur=p.cur;if(!S.date)S.date=today();return`<h1>💸 Slanje troškova</h1>
  <form id="f" class="card" autocomplete="off" novalidate>
@@ -106,8 +108,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a')
  if(b.id==='off'){if(LS.get('list',[]).length&&!confirm('Na listi ima neposlanih troškova. Svejedno prekinuti i obrisati ih?'))return;['pair','list','rec'].forEach(LS.del);S.view='';S.link='';draw();return}
  if(b.id==='pgo'||b.id==='plink'){const p=await readPair(($('#pt')||{}).value);if(!p){note('Ne vidim kod. Zalijepi cijelu poruku.');return}
   if(b.id==='plink'){S.link=pageUrl()+'#'+p.code;draw();return}
-  LS.set('pair',p);S.view='';S.link='';S.cur='';draw();return}
- if(b.id==='lcopy'){note(await copy(S.link)?'Link je kopiran.':'Kopiranje nije uspjelo.',1);return}
+  LS.set('pair',p);Object.assign(S,{view:'',link:'',cur:'',diag:''});draw();return}
+ if(b.id==='lcopy'){note(await copy(linkMsg())?'Poruka je kopirana.':'Kopiranje nije uspjelo.',1);return}
+ if(b.id==='ppaste'){let t='';try{t=await navigator.clipboard.readText()}catch(err){}const pt=$('#pt');if(!t){note('Ne mogu pročitati kopirani tekst. Zalijepi ga u polje držeći prstom.');if(pt)pt.focus();return}if(pt)pt.value=t;const p=await readPair(t);if(!p){note('U kopiranom tekstu nema koda. Kopiraj cijelu poruku.');return}LS.set('pair',p);Object.assign(S,{view:'',link:'',cur:'',diag:''});draw();return}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const c=$('#cats'),p=LS.get('pair',null);if(c&&p)c.innerHTML=catsHTML(p)}});
 document.addEventListener('submit',e=>{if(e.target.id!=='f')return;e.preventDefault();read();const p=LS.get('pair',null);if(!p)return;
@@ -116,7 +119,8 @@ document.addEventListener('submit',e=>{if(e.target.id!=='f')return;e.preventDefa
  const L=LS.get('list',[]);L.push([dt,Math.round(v*100)/100,S.cur||p.cur,S.cat,String(S.note||'').trim().slice(0,120)]);LS.set('list',L);
  LS.set('rec',[S.cat,...LS.get('rec',[]).filter(x=>x!==S.cat)].slice(0,8));Object.assign(S,{amt:'',cat:'',note:'',q:'',sent:false});draw();note('Dodano na listu.',1);const a=$('#a');if(a)a.focus()});
 (async()=>{if(!window.crypto||!crypto.subtle){$('#app').innerHTML='<h1>💸 Slanje troškova</h1><p>Ovaj preglednik ne podržava stranicu. Otvori link u Chromeu ili Safariju.</p>';return}
- const h=decodeURIComponent(location.hash||'');if(/MFP1\./.test(h)){const p=await readPair(h);if(p){LS.set('pair',p)}history.replaceState(null,'',pageUrl())}
+ let h='';try{h=decodeURIComponent((location.hash||'')+' '+(location.search||''))}catch(e){h=(location.hash||'')+' '+(location.search||'')}
+ if(/MFP1/.test(h)){const p=await readPair(h);if(p){LS.set('pair',p);history.replaceState(null,'',pageUrl())}else{const m=/MFP1[A-Za-z0-9._-]*/.exec(h);S.diag='Kod u linku nije stigao cijeli ('+(m?m[0].length:0)+' znakova). Kopiraj cijelu poruku s linkom i zalijepi je ovdje.'}}
  draw()})();
 </script>
 </body>
